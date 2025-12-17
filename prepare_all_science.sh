@@ -38,7 +38,7 @@ conda activate agentrl_science_async
 python3 -m pip install uv
 
 
-# python3 -m uv pip install -e ".[sglang]"
+# # python3 -m uv pip install -e ".[sglang]"
 python3 -m uv pip install -e ".[vllm]"
 pip install --no-deps -e .
 python3 -m uv pip install flash-attn==2.8.3 --no-build-isolation --no-deps
@@ -57,7 +57,7 @@ python3 -m uv pip install "fastapi[all]" uvicorn
 # # 添加到 PATH
 # echo 'export PATH=$HOME/.local/bin:$PATH' >> ~/.bashrc
 # source ~/.bashrc
-
+python3 -m uv pip install huggingface_hub
 
 if command -v conda >/dev/null 2>&1; then
   conda activate agentrl_science_async || true

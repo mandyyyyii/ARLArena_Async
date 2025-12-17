@@ -76,7 +76,7 @@ class CustomRLHFDataset(RLHFDataset):
                     self.map_fn, fn_kwargs={"data_source": data_source}, remove_columns=dataframe.column_names
                 )
             else:
-                dataframe = dataframe.map(self.map_fn2, num_proc=1)
+                dataframe = dataframe.map(self.map_fn2)
             dataframes.append(dataframe)
         self.dataframe: datasets.Dataset = datasets.concatenate_datasets(dataframes)
 

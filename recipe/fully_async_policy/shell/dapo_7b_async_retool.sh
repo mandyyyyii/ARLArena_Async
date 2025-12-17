@@ -1,7 +1,7 @@
 set -x
 
 # ======================== GPU auto selection ========================
-GPU_LIST=(4 5 6 7)  # <<<------  which GPUs to use, directly fill here
+GPU_LIST=(2 3 4 5)  # <<<------  which GPUs to use, directly fill here
 # Automatically concatenate CUDA_VISIBLE_DEVICES according to GPU_LIST
 CUDA_VISIBLE_DEVICES=$(IFS=, ; echo "${GPU_LIST[*]}")
 export CUDA_VISIBLE_DEVICES
@@ -107,7 +107,7 @@ RUN_NAME+="_$experiment_name"
 export RAY_ADDRESS="127.0.0.1:${PORT}"
 echo "RAY_ADDRESS=$RAY_ADDRESS"
 
-PYTHONUNBUFFERED=1 /home/xw27/anaconda3/envs/agentrl_science/bin/python -m recipe.fully_async_policy.fully_async_main \
+PYTHONUNBUFFERED=1 /home/xw27/anaconda3/envs/agentrl_science_async/bin/python -m recipe.fully_async_policy.fully_async_main \
     algorithm.adv_estimator=$adv_estimator \
     algorithm.use_kl_in_reward=$use_kl_in_reward \
     algorithm.kl_ctrl.kl_coef=$kl_coef \
