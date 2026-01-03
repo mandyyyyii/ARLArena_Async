@@ -78,8 +78,14 @@ def prepare_single_generation_data(batch_dict, config) -> DataProto:
 
     # Setting selected agent, that supports partial
     if config.actor_rollout_ref.rollout.multi_turn.enable:
+        # Check if agent_loop_name is specified, otherwise use default
+        agent_loop_name = getattr(config.actor_rollout_ref.rollout.multi_turn, "agent_loop_name", None)
+        if agent_loop_name:
+            agent_name = agent_loop_name
+        else:
+            agent_name = "async_partial_tool_agent"  # Default for multi-turn
         full_batch.non_tensor_batch["agent_name"] = np.array(
-            ["async_partial_tool_agent"] * len(full_batch), dtype=object
+            [agent_name] * len(full_batch), dtype=object
         )
     else:
         full_batch.non_tensor_batch["agent_name"] = np.array(

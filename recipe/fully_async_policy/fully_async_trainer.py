@@ -36,7 +36,7 @@ from verl.trainer.ppo.reward import load_reward_manager
 from verl.trainer.ppo.utils import Role, WorkerType, need_critic, need_reference_policy, need_reward_model
 from verl.utils.checkpoint.checkpoint_manager import find_latest_ckpt_path, should_save_ckpt_esi
 from verl.utils.debug import marked_timer
-
+from recipe.fully_async_policy.workers.reward_manager import MathRewardManager
 
 @ray.remote(num_cpus=10)
 class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
@@ -61,10 +61,16 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
         self.tokenizer = tokenizer
         self.processor = processor
         self.config = config
-        self.reward_fn = load_reward_manager(
+        if config.reward_model.reward_manager == "math":
+            self.reward_fn = MathRewardManager(tokenizer, num_examine=0, **config.reward_model.get("reward_kwargs", {}))
+        else:
+            self.reward_fn = load_reward_manager(
             config, tokenizer, num_examine=0, **config.reward_model.get("reward_kwargs", {})
         )
-        self.val_reward_fn = load_reward_manager(
+        if config.reward_model.reward_manager == "math":
+            self.val_reward_fn = MathRewardManager(tokenizer, num_examine=1, **config.reward_model.get("reward_kwargs", {}))
+        else:
+            self.val_reward_fn = load_reward_manager(
             config, tokenizer, num_examine=1, **config.reward_model.get("reward_kwargs", {})
         )
 

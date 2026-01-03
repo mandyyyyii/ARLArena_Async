@@ -15,6 +15,7 @@
 from .agent_loop import FullyAsyncAgentLoopManager
 from .partial_single_turn_agent_loop import PartialSingleTurnAgentLoop
 from .partial_tool_agent_loop import AsyncPartialToolAgentLoop
+from .async_math_agent_loop import AsyncMathAgentLoop
 
-_ = [PartialSingleTurnAgentLoop, AsyncPartialToolAgentLoop]
+_ = [PartialSingleTurnAgentLoop, AsyncPartialToolAgentLoop, AsyncMathAgentLoop]
 __all__ = [FullyAsyncAgentLoopManager]

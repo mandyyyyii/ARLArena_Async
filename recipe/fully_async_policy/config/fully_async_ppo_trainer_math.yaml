@@ -1,0 +1,87 @@
+hydra:
+  searchpath:
+    - file://verl/trainer/config
+
+defaults:
+  - ppo_trainer
+  - _self_
+
+async_training:
+
+  # Maximum samples staleness threshold
+  staleness_threshold: 0.1
+
+  # Frequency of parameter synchronization between rollouter and trainer, 
+  # One step means trainer obtains a batch of required samples
+  trigger_parameter_sync_step: 4
+  
+  # The number of ppo_mini_batches that the FullyAsyncTrainer obtains once
+  require_batches: 1
+
+  # When synchronizing parameters, whether to interrupt rollouter and perform partial rollout
+  partial_rollout: True
+
+  # Whether to use rollout log probs for training
+  use_rollout_log_probs: True
+
+  # compute_prox_log_prob
+  compute_prox_log_prob: False
+
+# Rollout config
+rollout:
+
+  # Number of nodes used in the rollout
+  nnodes: 1
+
+  # Number of GPUs per node                     
+  n_gpus_per_node: 8
+
+  # number of responses (i.e. num sample times). > 1 for grpo
+  n: 4
+
+  # total rollout samples # TODO rename to total_rollout_samples
+  total_rollout_steps: 100
+
+  # Number of epochs in training 
+  total_epochs: 10
+
+  # Test frequency, how many times a parameter update triggers a validation
+  test_freq: 1
+
+trainer:
+  # Directory for logging rollout data; no dump if null
+  rollout_data_dir: None
+
+data:
+  # Number of samples generated, currently only support 1
+  gen_batch_size: 1
+  append_final_answer_func: True
+  prompt: |
+    Solve the following problem step by step. You now have the ability to selectively write executable Python code to enhance your reasoning process. The Python code will be executed by an external sandbox, and the output (after "Code execution result: ") is returned to aid your reasoning and help you arrive at the final answer. The Python code should be complete scripts, including necessary imports.
+
+    Code Format:
+    Each code snippet is wrapped between ```. You need to use `print()` to output intermediate results.
+
+    Answer Format:
+    You can use the `final_answer()` function in the code to return your final answer. For example, to answer the User Question: What is the result of the 5 + 3 + 1294.678?, you can write:
+    ```py
+    answer = 5 + 3 + 1294.678
+    final_answer(answer)
+    ```
+
+    You can also use \boxed to return your answer. The last part of your response should be:
+    \boxed{'The final answer goes here.'}
+
+    User Question:
+
+actor_rollout_ref:
+  actor:
+    # Whether to use rollout log probs for training
+    use_rollout_log_probs: ${oc.select:async_training.use_rollout_log_probs, True}
+  rollout:
+    multi_turn:
+      enable: True
+      max_user_turns: 5
+      max_assistant_turns: 5
+      agent_loop_name: "async_math_agent"  # Use async_math_agent instead of async_partial_tool_agent
+      max_tool_response_length: 512

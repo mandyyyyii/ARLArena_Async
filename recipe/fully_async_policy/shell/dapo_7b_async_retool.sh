@@ -20,8 +20,13 @@ retool_path=recipe/retool/retool.py
 
 # wandb / tensorboard
 project_name=retool
+<<<<<<< Updated upstream
 experiment_name=qwen2.5-7b_dapo_async_tool
 default_local_dir=$DATA_ROOT/checkpoint/$experiment_name
+=======
+experiment_name=qwen0.6b_dapo_async_tool_temp
+default_local_dir=/local/xw27/ARLArena/outputs_$experiment_name
+>>>>>>> Stashed changes
 
 # ================= algorithm =================
 adv_estimator=grpo
@@ -60,7 +65,7 @@ n_gpus_training=$((NGPUS_PER_NODE - n_gpus_rollout))
 train_batch_size=0
 ppo_mini_batch_size=16
 gen_prompt_bsz=1
-n_resp_per_prompt=16
+n_resp_per_prompt=8
 n_resp_per_prompt_val=30
 total_rollout_steps=$(((64*250)))
 test_freq=10
@@ -132,7 +137,7 @@ python3 -m recipe.fully_async_policy.fully_async_main \
     rollout.nnodes=$NNODES \
     rollout.n_gpus_per_node=$n_gpus_rollout \
     rollout.total_rollout_steps=$total_rollout_steps \
-    rollout.total_epochs=10 \
+    rollout.total_epochs=1 \
     rollout.test_freq=$test_freq \
     async_training.staleness_threshold=$staleness_threshold \
     async_training.trigger_parameter_sync_step=$trigger_parameter_sync_step \

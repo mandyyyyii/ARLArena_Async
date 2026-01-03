@@ -58,6 +58,7 @@ class MultiTurnConfig(BaseConfig):
     tokenization_sanity_check_mode: str = "strict"
     format: str = "hermes"
     num_repeat_rollouts: Optional[int] = None
+    agent_loop_name: Optional[str] = None  # Optional: specify which agent loop to use (e.g., "async_math_agent")
 
 
 @dataclass
