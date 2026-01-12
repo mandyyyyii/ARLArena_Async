@@ -38,6 +38,7 @@ from verl.utils.rollout_trace import (
     rollout_trace_attr,
     rollout_trace_op,
 )
+from verl.utils.dataset.rl_dataset import RLHFDataset, get_dataset_class
 
 logger = logging.getLogger(__file__)
 logger.setLevel(os.getenv("VERL_LOGGING_LEVEL", "WARN"))
@@ -186,6 +187,8 @@ class FullyAsyncAgentLoopWorker(AgentLoopWorkerBase):
                     server_manager=self.server_manager,
                     tokenizer=self.tokenizer,
                     processor=self.processor,
+                    dataset_cls=get_dataset_class(self.config.data),
+                    dataset_config=self.config.data,
                 )
                 output: AgentLoopOutput = await agent_loop.run(
                     sampling_params, cancellation_event=self.cancellation_event, **kwargs

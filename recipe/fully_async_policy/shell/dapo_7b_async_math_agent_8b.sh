@@ -1,7 +1,7 @@
 set -x
 
 # ======================== GPU auto selection ========================
-GPU_LIST=(0 1 2 3)  # <<<------  which GPUs to use, directly fill here
+GPU_LIST=(0 3 4 5)  # <<<------  which GPUs to use, directly fill here
 # Automatically concatenate CUDA_VISIBLE_DEVICES according to GPU_LIST
 CUDA_VISIBLE_DEVICES=$(IFS=, ; echo "${GPU_LIST[*]}")
 export CUDA_VISIBLE_DEVICES
@@ -12,13 +12,13 @@ echo "Detected ${NUM_GPUS} GPUs for this run"
 
 source ~/anaconda3/etc/profile.d/conda.sh
 cd /home/xw27/agent/verl
-conda activate agentrl_science_async
-
+conda activate async_agentrl_science
+ray stop
 export VLLM_USE_V1=1
 
 # ================= data/model =================
-train_files="['/home/xw27/agent/ARLArena/datasets/simplelr_math_35/train.parquet','/home/xw27/agent/ARLArena/datasets/deepscaler/train.parquet']"
-test_files="['/home/xw27/agent/ARLArena/datasets/simplelr_math_35/test.parquet','/home/xw27/agent/ARLArena/datasets/deepscaler/aime.parquet','/home/xw27/agent/ARLArena/datasets/deepscaler/aime25.parquet','/home/xw27/agent/ARLArena/datasets/deepscaler/olympiad.parquet','/home/xw27/agent/ARLArena/datasets/deepscaler/math.parquet']"
+train_files=["/home/xw27/agent/ARLArena/datasets/simplelr_math_35/train_new.parquet"]
+test_files=["/home/xw27/agent/ARLArena/datasets/deepscaler/aime.parquet","/home/xw27/agent/ARLArena/datasets/deepscaler/aime25.parquet"]
 model_path=Qwen/Qwen3-1.7B-Base
 
 # dapo_math_17k=BytedTsinghua-SIA/DAPO-Math-17k
@@ -35,9 +35,9 @@ reward_path=recipe/fully_async_policy/utils/reward_score/hf_math_verify.py
 
 # wandb / tensorboard
 project_name=async_math_agent
-experiment_name=qwen4b_async_math_agent
+experiment_name=qwen3_1.7b_async_math
 default_local_dir=/local/xw27/ARLArena/outputs_$experiment_name
-rollout_data_dir=/local/xw27/ARLArena/rollout_data_$experiment_name
+rollout_data_dir=/home/xw27/agent/verl/recipe/fully_async_policy/output/rollout_data_$experiment_name
 # ================= algorithm =================
 adv_estimator=grpo
 
@@ -50,15 +50,18 @@ clip_ratio_low=0.2
 clip_ratio_high=0.28
 
 max_turns=3
-max_prompt_length=2048
-max_response_length=3072
+max_prompt_length=4096
+max_response_length=2048
+max_tokens=2048
+prompt_window_size=2048
+# response_length_per_turn=2048
 actor_lr=1e-6
 
 # ================= perfomance =================
 infer_tp=1 # vllm
 train_sp=1 # train
 fsdp_size=2 # train
-offload=False
+offload=True
 
 actor_max_token_len_per_gpu=$(( (max_prompt_length + max_response_length) * 1 ))
 log_prob_max_token_len_per_gpu=$(( actor_max_token_len_per_gpu * 4 ))
@@ -76,10 +79,10 @@ gpu_memory_utilization=0.6
 train_batch_size=0
 ppo_mini_batch_size=128
 gen_prompt_bsz=1
-n_resp_per_prompt=8
+n_resp_per_prompt=5
 n_resp_per_prompt_val=4
 total_rollout_steps=50000
-test_freq=10
+test_freq=100000000
 staleness_threshold=0.5
 trigger_parameter_sync_step=4
 require_batches=1
@@ -88,6 +91,8 @@ partial_rollout=True
 enable_overlong_buffer=False
 overlong_buffer_len=0
 overlong_penalty_factor=0.0
+
+ignore_termination=True
 
 export WANDB_PROMPT_VERSION="async_math_agent"
 export WANDB_PROJECT="${WANDB_PROMPT_VERSION}"
@@ -106,7 +111,13 @@ mkdir -p $RAY_TMP
 export RAY_TMPDIR="$RAY_TMP"
 export TMPDIR="$RAY_TMP"
 
-PYTHONUNBUFFERED=1 /home/xw27/anaconda3/envs/agentrl_science_async/bin/python -m recipe.fully_async_policy.fully_async_main \
+# ======================== log file ========================
+timestamp=$(date +%Y%m%d_%H%M%S)
+log_file="/home/xw27/agent/verl/recipe/fully_async_policy/output/${experiment_name}_${timestamp}.log"
+mkdir -p $(dirname $log_file)
+echo "Logging stdout/stderr to: $log_file"
+
+PYTHONUNBUFFERED=1 python3 -m recipe.fully_async_policy.fully_async_main \
     --config-path config \
     --config-name fully_async_ppo_trainer_math \
     algorithm.adv_estimator=$adv_estimator \
@@ -118,6 +129,7 @@ PYTHONUNBUFFERED=1 /home/xw27/anaconda3/envs/agentrl_science_async/bin/python -m
     data.train_batch_size=$train_batch_size \
     data.max_prompt_length=$max_prompt_length \
     data.max_response_length=$max_response_length \
+    data.prompt_window_size=$prompt_window_size \
     data.filter_overlong_prompts=True \
     data.truncation='error' \
     data.custom_cls.path=$custom_dataset_path \
@@ -170,18 +182,17 @@ PYTHONUNBUFFERED=1 /home/xw27/anaconda3/envs/agentrl_science_async/bin/python -m
     rollout.total_rollout_steps=$total_rollout_steps \
     rollout.total_epochs=1 \
     rollout.test_freq=$test_freq \
+    rollout.max_tokens=$max_tokens \
     async_training.staleness_threshold=$staleness_threshold \
     async_training.trigger_parameter_sync_step=$trigger_parameter_sync_step \
     async_training.require_batches=$require_batches \
     async_training.partial_rollout=$partial_rollout \
     async_training.use_rollout_log_probs=True \
-    custom_reward_function.path=$reward_path \
-    custom_reward_function.name=compute_score_dapo \
     reward_model.reward_manager=dapo \
     +reward_model.reward_kwargs.overlong_buffer_cfg.enable=${enable_overlong_buffer} \
     +reward_model.reward_kwargs.overlong_buffer_cfg.len=${overlong_buffer_len} \
     +reward_model.reward_kwargs.overlong_buffer_cfg.penalty_factor=${overlong_penalty_factor} \
     +reward_model.reward_kwargs.overlong_buffer_cfg.log=False \
     +reward_model.reward_kwargs.max_resp_len=${max_response_length} \
-    trainer.rollout_data_dir=$rollout_data_dir \
+    trainer.rollout_data_dir=$rollout_data_dir 2>&1 | tee $log_file
 

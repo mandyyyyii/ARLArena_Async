@@ -473,27 +473,61 @@ class FullyAsyncRayPPOTrainer(RayPPOTrainer):
     def _log_rollout(self, batch, reward_extra_infos_dict, timing_raw):
         # Log rollout generations if enabled
         rollout_data_dir = self.config.trainer.get("rollout_data_dir", None)
-        # if rollout_data_dir:
-        #     with marked_timer("dump_rollout_generations", timing_raw, color="green"):
-        #         inputs = self.tokenizer.batch_decode(batch.batch["prompts"], skip_special_tokens=True)
-        #         outputs = self.tokenizer.batch_decode(batch.batch["responses"], skip_special_tokens=True)
-        #         scores = batch.batch["token_level_scores"].sum(-1).cpu().tolist()
-        #         sample_gts = [item.non_tensor_batch.get("reward_model", {}).get("ground_truth", None) for item in batch]
+        if rollout_data_dir:
+            #* Newly added metrics
+            def to_jsonable(obj):
+                """Convert various object types to JSON-serializable format."""
+                if isinstance(obj, torch.Tensor):
+                    return obj.detach().cpu().tolist()
+                if isinstance(obj, np.ndarray):
+                    return obj.tolist()
+                if isinstance(obj, np.integer):
+                    return int(obj)
+                if isinstance(obj, np.floating):
+                    return float(obj)
+                if isinstance(obj, np.bool_):
+                    return bool(obj)
+                if isinstance(obj, dict):
+                    return {k: to_jsonable(v) for k, v in obj.items()}
+                if isinstance(obj, (list, tuple)):
+                    return [to_jsonable(v) for v in obj]
+                if obj is None:
+                    return None
+                # For other types, try to convert to string if it's not a basic type
+                if isinstance(obj, (str, int, float, bool)):
+                    return obj
+                return str(obj)  # Fallback to string representation
+                
+            with marked_timer("dump_rollout_generations", timing_raw, color="green"):
+                inputs = self.tokenizer.batch_decode(batch.batch["prompts"], skip_special_tokens=True)
+                outputs = self.tokenizer.batch_decode(batch.batch["responses"], skip_special_tokens=True)
+                scores = batch.batch["token_level_scores"].sum(-1).cpu().tolist()
+                sample_gts = [item.non_tensor_batch.get("reward_model", {}).get("ground_truth", None) for item in batch]
+                
+                # Convert sample_gts to JSON-serializable format
+                sample_gts = to_jsonable(sample_gts)
 
-        #         if "request_id" in batch.non_tensor_batch:
-        #             reward_extra_infos_dict.setdefault(
-        #                 "request_id",
-        #                 batch.non_tensor_batch["request_id"].tolist(),
-        #             )
-
-        #         self._dump_generations(
-        #             inputs=inputs,
-        #             outputs=outputs,
-        #             gts=sample_gts,
-        #             scores=scores,
-        #             reward_extra_infos_dict=reward_extra_infos_dict,
-        #             dump_path=rollout_data_dir,
-        #         )
+                if "request_id" in batch.non_tensor_batch:
+                    request_ids = batch.non_tensor_batch["request_id"]
+                    # Handle both numpy array and list cases
+                    if isinstance(request_ids, np.ndarray):
+                        request_ids = request_ids.tolist()
+                    reward_extra_infos_dict.setdefault(
+                        "request_id",
+                        to_jsonable(request_ids),
+                    )
+                
+                # Convert reward_extra_infos_dict to JSON-serializable format
+                reward_extra_infos_dict = to_jsonable(reward_extra_infos_dict)
+                
+                self._dump_generations(
+                    inputs=inputs,
+                    outputs=outputs,
+                    gts=sample_gts,
+                    scores=scores,
+                    reward_extra_infos_dict=reward_extra_infos_dict,
+                    dump_path=rollout_data_dir,
+                )
 
     def _validate_metrics(self, is_last_step, last_val_metrics, metrics, timing_raw):
         if (

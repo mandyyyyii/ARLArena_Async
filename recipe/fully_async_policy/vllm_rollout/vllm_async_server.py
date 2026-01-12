@@ -61,7 +61,9 @@ class vLLMHttpServerForPartial(vLLMHttpServerBase):
         request_id: str,
         image_data: Optional[list[Any]] = None,
     ):
-        max_tokens = self.config.max_model_len - len(prompt_ids) 
+        max_tokens = self.config.get("max_tokens")
+        if max_tokens is None:
+            max_tokens = self.config.max_model_len - len(prompt_ids) 
         sampling_params["logprobs"] = 1
         sampling_params.setdefault("repetition_penalty", self.config.get("repetition_penalty", 1.0))
         sampling_params = SamplingParams(max_tokens=max_tokens, **sampling_params)

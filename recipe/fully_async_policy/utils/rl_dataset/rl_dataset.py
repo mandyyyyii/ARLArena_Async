@@ -106,7 +106,6 @@ class RLCustomPromptDataset(RLHFDataset):
                     for d in prompt_array
                 ]
             )
-
         if self.apply_chat_template:
             self.dataframe = self.dataframe[
                 self.dataframe.apply(
@@ -143,7 +142,7 @@ class RLCustomPromptDataset(RLHFDataset):
             )
         else:
             prompt_with_chat_template = chat[0]["content"]
-
+        # print(f"after tokenization Decoded prompt_ids : {prompt_with_chat_template}")
         is_multi_modal = self.image_key in row_dict
         if is_multi_modal:  # expand image token
             raw_prompt = prompt_with_chat_template.replace(
@@ -209,6 +208,14 @@ class RLCustomPromptDataset(RLHFDataset):
         row_dict["raw_prompt_ids"] = self.tokenizer.encode(
             raw_prompt, add_special_tokens=False
         )
+        
+        # Convert input_ids tensor to list for passing through non_tensor_batch
+        # This allows the agent loop to use pre-tokenized prompt_ids for the initial turn
+        row_dict["initial_prompt_ids"] = input_ids[0].tolist()
+        
+        # Decode and print initial_prompt_ids
+        decoded_initial_prompt = self.tokenizer.decode(row_dict["initial_prompt_ids"], skip_special_tokens=False)
+        # print(f"Decoded initial_prompt_ids: {decoded_initial_prompt}")
 
         # encode prompts without chat template
         if self.return_raw_chat:
@@ -221,5 +228,6 @@ class RLCustomPromptDataset(RLHFDataset):
         # add index for each prompt
         index = row_dict.get("extra_info", {}).get("index", 0)
         row_dict["index"] = index
+        
 
         return row_dict

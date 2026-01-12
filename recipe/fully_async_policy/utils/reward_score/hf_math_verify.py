@@ -127,6 +127,8 @@ def hf_verify_with_try(gold, target):
         parsed_target = parse(target, parsing_timeout=None)
         parsed_gold = parse(gold, parsing_timeout=None)
         # we have removed the timeout to make it work in async
+        print(f"hf_verify_with_try parsed_gold: {parsed_gold}")
+        print(f"hf_verify_with_try parsed_target: {parsed_target}")
         return verify_without_timeout(gold=parsed_gold, target=parsed_target)
     except Exception as e:
         print(f"Gold: {gold} Target: {target} Error: {str(e)}")
@@ -176,7 +178,9 @@ def compute_score(solution_str, ground_truth):
         solution_str,
         re.DOTALL,
     )
-
+    print(f"solution_str: ······{boxed_answer}······")
+    print(f"ground_truth: {ground_truth}")
+    print(f"correct: {correct}")
     # we include score here for calculating its varaince in extra_info
     return {
         "score": total_score,

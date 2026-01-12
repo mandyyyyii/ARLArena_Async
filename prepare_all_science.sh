@@ -33,13 +33,13 @@ as_root() {
 source ~/anaconda3/etc/profile.d/conda.sh
 
 
-conda create -n agentrl_science_async python==3.11.5 -y
-conda activate agentrl_science_async
-python3 -m pip install uv
+# conda create -n async_agentrl_science python==3.11.5 -y
+conda activate async_agentrl_science
+# python3 -m pip install uv
 
 
 # # python3 -m uv pip install -e ".[sglang]"
-python3 -m uv pip install -e ".[vllm]"
+# python3 -m uv pip install -e ".[vllm]"
 pip install --no-deps -e .
 python3 -m uv pip install flash-attn==2.8.3 --no-build-isolation --no-deps
 python3 -m uv pip install -r ./requirements.txt
