@@ -28,7 +28,7 @@ try:
 except ImportError:
     pass
 
-from recipe.fully_async_policy.utils.reward_score.qwen_math_eval_toolkit.parser import (
+from verl.experimental.fully_async_policy.utils.reward_score.qwen_math_eval_toolkit.parser import (
     extract_answer as qwen_extract_answer,
 )
 

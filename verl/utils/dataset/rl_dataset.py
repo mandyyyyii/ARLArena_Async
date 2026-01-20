@@ -340,7 +340,15 @@ class RLHFDataset(Dataset):
 
     def __getitem__(self, item):
         """For rollout, apply_chat_template has been moved to AgentLoop, so we only return raw_prompt here."""
-        row_dict: dict = self.dataframe[item]
+        # Handle both HuggingFace Dataset and pandas DataFrame
+        # HuggingFace Datasets support integer indexing: dataset[i] returns a dict
+        # pandas DataFrames require .iloc[i] for row access: dataframe[i] tries to access column 'i'
+        if hasattr(self.dataframe, 'iloc'):
+            # pandas DataFrame - use .iloc for row access
+            row_dict: dict = self.dataframe.iloc[item].to_dict()
+        else:
+            # HuggingFace Dataset - direct indexing works
+            row_dict: dict = self.dataframe[item]
         row_dict["raw_prompt"] = self._build_messages(row_dict)
 
         # TODO(wuxibin): We still need a dummy tensor to make sure DataProto.batch is not empty.
@@ -429,7 +437,7 @@ class RLHFDataset(Dataset):
             start_idx = i * split_size
             end_idx = (i + 1) * split_size if i < num_splits - 1 else total_samples
 
-            split_dataframe = self.dataframe.select(range(start_idx, end_idx))
+            split_dataframe = self.dataframe.iloc[start_idx:end_idx].reset_index(drop=True)
 
             split_dataset = RLHFDataset(
                 data_files=self.data_files,

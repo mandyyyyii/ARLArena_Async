@@ -10,7 +10,7 @@ if os.getenv("SANDBOX_ENDPOINT", None) is not None:
 else:
     from sandbox.internal_sandbox import parallel_sandbox
 
-from recipe.fully_async_policy.agent_utils import truncate_content
+from verl.experimental.fully_async_policy.agent_loop.async_math_agent_loop import truncate_content
 
 MAX_CHAR_DISPLAY = 2048
 

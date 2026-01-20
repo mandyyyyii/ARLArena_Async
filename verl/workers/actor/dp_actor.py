@@ -542,10 +542,17 @@ class DataParallelPPOActor(BasePPOActor):
 
         on_policy = len(mini_batches) == 1 and self.config.ppo_epochs == 1
 
-        metrics = {
-            "actor/pg_loss": 0.0,
-            "actor/kl_loss": 0.0,
+        metrics = {}
+
+        logprobs_dp = {
+            "log_prob": [],
+            "old_log_prob": [],
+            "entropy": [],
+            "input_ids": [],
+            "advantages": [],
         }
+        if self.config.use_kl_loss:
+            logprobs_dp["ref_log_prob"] = []
         for _ in range(self.config.ppo_epochs):
             for batch_idx, mini_batch in enumerate(mini_batches):
                 if self.config.use_dynamic_bsz:
@@ -578,20 +585,33 @@ class DataParallelPPOActor(BasePPOActor):
                         loss_scale_factor = 1 / self.gradient_accumulation
 
                     # all return: (bsz, response_length)
+                    # Always calculate entropy for collecting logprobs
                     outputs = self._forward_micro_batch(
-                        model_inputs, temperature=temperature, calculate_entropy=calculate_entropy
+                        model_inputs, temperature=temperature, calculate_entropy=True
                     )
                     log_prob = outputs["log_probs"]
-                    entropy = outputs["entropys"] if calculate_entropy else None
+                    entropy = outputs["entropys"] if "entropys" in outputs else None
+
+                    # Collect logprobs information
+                    logprobs_dp["log_prob"].append(log_prob.detach().cpu())
+                    logprobs_dp["input_ids"].append(model_inputs["input_ids"].detach().cpu())
+                    if entropy is not None:
+                        logprobs_dp["entropy"].append(entropy.detach().cpu())
+                    else:
+                        entropy = torch.zeros_like(log_prob)
+                        logprobs_dp["entropy"].append(torch.zeros_like(log_prob).cpu())
+                    logprobs_dp["advantages"].append(advantages.detach().cpu())
 
                     # for fully_async_policy
                     if hasattr(self.config, "use_rollout_log_probs") and self.config.use_rollout_log_probs:
-                        old_log_prob = model_inputs["old_log_probs"]
+                        curr_old_log_prob = model_inputs["old_log_probs"]
                     else:
                         if on_policy:
-                            old_log_prob = log_prob.detach()
+                            curr_old_log_prob = log_prob.detach()
                         else:
-                            old_log_prob = model_inputs["old_log_probs"]
+                            curr_old_log_prob = model_inputs["old_log_probs"]
+                    logprobs_dp["old_log_prob"].append(curr_old_log_prob.detach().cpu())
+                    old_log_prob = curr_old_log_prob
 
                     loss_mode = self.config.policy_loss.get("loss_mode", "vanilla")
                     # vanilla -> verl.trainer.ppo.core_algos.compute_policy_loss_vanilla
@@ -639,15 +659,25 @@ class DataParallelPPOActor(BasePPOActor):
 
                     if self.config.use_kl_loss:
                         ref_log_prob = model_inputs["ref_log_prob"]
-                        # compute kl loss
-                        kld = kl_penalty(
-                            logprob=log_prob, ref_logprob=ref_log_prob, kl_penalty=self.config.kl_loss_type
-                        )
-                        kl_loss = agg_loss(loss_mat=kld, loss_mask=response_mask, loss_agg_mode=loss_agg_mode)
+                        logprobs_dp["ref_log_prob"].append(ref_log_prob.detach().cpu())
 
-                        policy_loss = policy_loss + kl_loss * self.config.kl_loss_coef
-                        metrics["actor/kl_loss"] += kl_loss.detach().item() * loss_scale_factor
-                        micro_batch_metrics["actor/kl_coef"] = self.config.kl_loss_coef
+                        kl_loss_update = self.config.get("kl_loss_update", False)
+                        if kl_loss_update:
+                            # compute kl loss
+                            kld = kl_penalty(
+                                logprob=log_prob, ref_logprob=ref_log_prob, kl_penalty=self.config.kl_loss_type
+                            )
+                            kl_loss = agg_loss(loss_mat=kld, loss_mask=response_mask, loss_agg_mode=loss_agg_mode)
+
+                            policy_loss = policy_loss + kl_loss * self.config.kl_loss_coef
+                            micro_batch_metrics["actor/kl_loss"] = kl_loss.detach().item() * loss_scale_factor
+                            micro_batch_metrics["actor/kl_coef"] = self.config.kl_loss_coef
+                        micro_batch_metrics.update(
+                            {
+                                "actor/ref_log_prob": ref_log_prob.detach().mean().item(),
+                                "actor/delta_ref_log_prob": (log_prob - ref_log_prob).detach().mean().item(),
+                            }
+                        )
 
                     if self.config.use_dynamic_bsz:
                         # relative to the dynamic bsz
@@ -659,11 +689,27 @@ class DataParallelPPOActor(BasePPOActor):
                     else:
                         loss.backward()
 
-                    metrics["actor/pg_loss"] += pg_loss.detach().item() * loss_scale_factor
+                    micro_batch_metrics.update(
+                        {
+                            "actor/pg_loss": pg_loss.detach().item() * loss_scale_factor,
+                            "actor/new_log_prob_entropy": entropy.detach().mean().item(),
+                            "actor/new_log_prob": log_prob.detach().mean().item(),
+                            "actor/old_log_prob": curr_old_log_prob.detach().mean().item(),
+                            "actor/delta_log_prob": (log_prob - curr_old_log_prob).detach().mean().item(),
+                        }
+                    )
+
                     append_to_dict(metrics, micro_batch_metrics)
 
                 grad_norm = self._optimizer_step()
                 mini_batch_metrics = {"actor/grad_norm": grad_norm.detach().item()}
                 append_to_dict(metrics, mini_batch_metrics)
         self.actor_optimizer.zero_grad()
-        return metrics
+
+        # collect and concatenate logprobs information
+        collect_log_probs = {}
+        for k, v in logprobs_dp.items():
+            if len(v) > 0:
+                collect_log_probs[k] = torch.cat(v, dim=0)
+
+        return collect_log_probs, metrics

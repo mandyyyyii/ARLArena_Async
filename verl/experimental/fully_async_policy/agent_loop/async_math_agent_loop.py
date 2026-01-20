@@ -90,6 +90,8 @@ class MathAgentData:
         
         # Extra fields for dynamic addition
         self.extra_fields: dict[str, Any] = {}
+        # Void turn mask: 1 = normal turn, 0 = void turn (no code and no final answer)
+        self.void_turn_mask: int = 1
 
 
 class AgentState(Enum):
@@ -419,8 +421,10 @@ class AsyncMathAgentLoop(AgentLoopBase):
         # Extract code using regex (like agent_utils.py)
         match = self.code_pattern.search(response_text)
         if not match:
-            # No code found, should not reach here
-            return AgentState.GENERATING
+            # No code and no final answer -> void turn (align with agent_utils.py)
+            if self.mask_void_turns:
+                agent_data.void_turn_mask = 0
+            return AgentState.TERMINATED
 
         code = match.group(1).strip()
         # print(f"code: {code}")
@@ -580,6 +584,7 @@ def final_answer(result):
                 "is_cancel": False,
                 "param_version_start": agent_data.extra_fields["param_version_start"],
                 "param_version_end": param_version,
+                "void_turn_mask": agent_data.void_turn_mask,
             }
         )
 

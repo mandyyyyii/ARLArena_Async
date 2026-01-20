@@ -19,6 +19,7 @@ from pprint import pprint
 from typing import Any
 
 import ray
+import torch
 from omegaconf import OmegaConf
 from tqdm import tqdm
 
@@ -32,11 +33,11 @@ from verl.experimental.fully_async_policy.ray_trainer import FullyAsyncRayPPOTra
 from verl.single_controller.ray import RayClassWithInitArgs, RayWorkerGroup
 from verl.trainer.ppo import core_algos
 from verl.trainer.ppo.ray_trainer import ResourcePoolManager
-from verl.trainer.ppo.reward import load_reward_manager
+from verl.trainer.ppo.reward import compute_reward, load_reward_manager
 from verl.trainer.ppo.utils import Role, WorkerType, need_critic, need_reference_policy, need_reward_model
 from verl.utils.checkpoint.checkpoint_manager import find_latest_ckpt_path, should_save_ckpt_esi
 from verl.utils.debug import marked_timer
-from recipe.fully_async_policy.workers.reward_manager import MathRewardManager
+from verl.utils.tracking import ValidationGenerationsLogger
 
 @ray.remote(num_cpus=10)
 class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
@@ -61,16 +62,10 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
         self.tokenizer = tokenizer
         self.processor = processor
         self.config = config
-        if config.reward_model.reward_manager == "math":
-            self.reward_fn = MathRewardManager(tokenizer, num_examine=0, **config.reward_model.get("reward_kwargs", {}))
-        else:
-            self.reward_fn = load_reward_manager(
+        self.reward_fn = load_reward_manager(
             config, tokenizer, num_examine=0, **config.reward_model.get("reward_kwargs", {})
         )
-        if config.reward_model.reward_manager == "math":
-            self.val_reward_fn = MathRewardManager(tokenizer, num_examine=1, **config.reward_model.get("reward_kwargs", {}))
-        else:
-            self.val_reward_fn = load_reward_manager(
+        self.val_reward_fn = load_reward_manager(
             config, tokenizer, num_examine=1, **config.reward_model.get("reward_kwargs", {})
         )
 
@@ -84,6 +79,10 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
         self.use_critic = need_critic(self.config)
         self.ray_worker_group_cls = ray_worker_group_cls
         self.device_name = device_name if device_name else self.config.trainer.device
+        self.validation_generations_logger = ValidationGenerationsLogger(
+            project_name=self.config.trainer.project_name,
+            experiment_name=self.config.trainer.experiment_name,
+        )
 
         lora_rank = config.actor_rollout_ref.model.get("lora", {}).get("rank", 0)
         if lora_rank <= 0:
@@ -173,6 +172,35 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
         """Get actor worker group"""
         return self.actor_wg
 
+    def dynamic_filter(self, sample) -> bool:
+        """Dynamic filter: reject samples with all-0 or all-1 accuracy."""
+        if not self.config.async_training.get("dynamic_filter", False):
+            return True
+
+        if not sample:
+            return False
+
+        if not isinstance(sample, bytes):
+            rollout_sample = sample
+        else:
+            rollout_sample = ray.cloudpickle.loads(sample)
+
+        batch = rollout_sample.full_batch
+        reward_tensor = batch.batch.get("token_level_scores")
+        if reward_tensor is None:
+            reward_tensor, _ = compute_reward(batch, self.reward_fn)
+
+        if not torch.is_tensor(reward_tensor):
+            reward_tensor = torch.as_tensor(reward_tensor)
+
+        uid_rewards = reward_tensor.sum(-1)
+        if (uid_rewards == 0).all():
+            return False
+        if (uid_rewards == 1).all():
+            return False
+
+        return True
+
     def _get_samples_from_queue(self) -> tuple[None, None] | tuple[int, Any]:
         """
         Get samples from message queue and compose gen_batch_output
@@ -190,7 +218,8 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
         consumer_start = time.time()
         queue_samples = []
         queue_len = 0
-        while len(queue_samples) < self.required_samples:
+        required_samples = self.config.async_training.get("oversample", 1) * self.required_samples
+        while len(queue_samples) < required_samples: # NOTE: if oversample_multiplier is not 0, the required_samples will be oversampled
             # Get a single sample and wait until there is a sample or None is received
             sample, queue_len = self.message_queue_client.get_sample_sync()
 
@@ -200,7 +229,9 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
                     f"Collected {len(queue_samples)}/{self.required_samples} samples"
                 )
                 break
-
+            # if self.config.async_training.get("dynamic_filter", False) and not self.dynamic_filter(sample):
+            #     print(f"[FullyAsyncTrainer] Dynamic filter rejected sample")
+            #     continue
             queue_samples.append(sample)
 
             if len(queue_samples) % 64 == 0:
@@ -221,7 +252,19 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
             f"total wait time: {total_wait_time:.2f} seconds."
             f"mq_len: {queue_len}"
         )
-
+        #* Newly added metrics dynamic filter 
+        # if dynamic_filter is True, the queue_samples will be filtered by the dynamic_filter function
+        # the filtered queue_samples will be returned as None, None
+        if self.config.async_training.get("dynamic_filter", False):
+            queue_samples = [x for x in queue_samples if self.dynamic_filter(x)]
+            if len(queue_samples) < self.required_samples:
+                print(f"[FullyAsyncTrainer] not enough samples collected after dynamic filter, repeat the qualified samples")
+                if not queue_samples:
+                    return None, None
+                needed = self.required_samples - len(queue_samples)
+                repeats = (queue_samples * (needed // len(queue_samples) + 1))[:needed]
+                queue_samples = queue_samples + repeats
+                
         queue_samples = [ray.cloudpickle.loads(x) for x in queue_samples]
         # Assemble batch - now working directly with RolloutSample objects
         if self.config.trainer.balance_batch:
@@ -280,7 +323,7 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
             assert self.config.actor_rollout_ref.rollout.mode == "async"
             self.async_rollout_mode = True
             print("[FullyAsyncTrainer] Init async rollout manager")
-            from recipe.fully_async_policy.agent_loop import FullyAsyncAgentLoopManager
+            from verl.experimental.fully_async_policy.agent_loop.agent_loop import FullyAsyncAgentLoopManager
 
             self.async_rollout_manager = await FullyAsyncAgentLoopManager.create(
                 config=self.config, worker_group=self.actor_rollout_wg

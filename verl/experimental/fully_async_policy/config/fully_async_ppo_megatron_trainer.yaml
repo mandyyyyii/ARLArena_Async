@@ -27,6 +27,9 @@ async_training:
   # compute_prox_log_prob
   compute_prox_log_prob: False
 
+  # whether to filter samples dynamically
+  dynamic_filter: False
+
   # whether to use trainer do_validate
   use_trainer_do_validate: False
 

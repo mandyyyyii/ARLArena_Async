@@ -19,7 +19,7 @@ export VLLM_USE_V1=1
 # ================= data/model =================
 train_files=["/home/xw27/agent/ARLArena/datasets/simplelr_math_35/train_new.parquet"]
 test_files=["/home/xw27/agent/ARLArena/datasets/deepscaler/aime.parquet","/home/xw27/agent/ARLArena/datasets/deepscaler/aime25.parquet"]
-model_path=Qwen/Qwen3-1.7B-Base
+model_path=Qwen/Qwen3-0.6B-Base
 
 # dapo_math_17k=BytedTsinghua-SIA/DAPO-Math-17k
 # aime_2024=Maxwell-Jia/AIME_2024
@@ -29,15 +29,15 @@ model_path=Qwen/Qwen3-1.7B-Base
 # test_files="['$aime_2025','$aime_2024']"
 
 # tool
-tool_config_path=recipe/fully_async_policy/config/sandbox_fusion_tool_config.yaml
-custom_dataset_path=recipe/fully_async_policy/utils/rl_dataset/rl_dataset.py
-reward_path=recipe/fully_async_policy/utils/reward_score/hf_math_verify.py
+tool_config_path=verl/experimental/fully_async_policy/config/sandbox_fusion_tool_config.yaml
+custom_dataset_path=verl/experimental/fully_async_policy/utils/rl_dataset/rl_dataset.py
+reward_path=verl/experimental/fully_async_policy/utils/reward_score/hf_math_verify.py
 
 # wandb / tensorboard
 project_name=async_math_agent
-experiment_name=qwen3_1.7b_async_math
+experiment_name=qwen3_0.6b_async_math_temp1
 default_local_dir=/local/xw27/ARLArena/outputs_$experiment_name
-rollout_data_dir=/home/xw27/agent/verl/recipe/fully_async_policy/output/rollout_data_$experiment_name
+rollout_data_dir=/home/xw27/agent/verl/output/fully_async_policy/output/rollout_data_$experiment_name
 # ================= algorithm =================
 adv_estimator=grpo
 
@@ -82,7 +82,7 @@ gen_prompt_bsz=1
 n_resp_per_prompt=5
 n_resp_per_prompt_val=4
 total_rollout_steps=50000
-test_freq=100000000
+test_freq=1
 staleness_threshold=0.5
 trigger_parameter_sync_step=4
 require_batches=1
@@ -93,6 +93,11 @@ overlong_buffer_len=0
 overlong_penalty_factor=0.0
 
 ignore_termination=True
+
+remove_extra_void_turn_filter=False
+dynamic_filter=True
+oversample=2
+mask_void_turns=True
 
 export WANDB_PROMPT_VERSION="async_math_agent"
 export WANDB_PROJECT="${WANDB_PROMPT_VERSION}"
@@ -113,11 +118,11 @@ export TMPDIR="$RAY_TMP"
 
 # ======================== log file ========================
 timestamp=$(date +%Y%m%d_%H%M%S)
-log_file="/home/xw27/agent/verl/recipe/fully_async_policy/output/${experiment_name}_${timestamp}.log"
+log_file="/home/xw27/agent/verl/output/fully_async_policy/output/${experiment_name}_${timestamp}.log"
 mkdir -p $(dirname $log_file)
 echo "Logging stdout/stderr to: $log_file"
 
-PYTHONUNBUFFERED=1 python3 -m recipe.fully_async_policy.fully_async_main \
+PYTHONUNBUFFERED=1 python3 -m verl.experimental.fully_async_policy.fully_async_main \
     --config-path config \
     --config-name fully_async_ppo_trainer_math \
     algorithm.adv_estimator=$adv_estimator \
@@ -172,7 +177,7 @@ PYTHONUNBUFFERED=1 python3 -m recipe.fully_async_policy.fully_async_main \
     trainer.experiment_name=$experiment_name \
     trainer.val_before_train=False \
     trainer.log_val_generations=20 \
-    trainer.save_freq=-1 \
+    trainer.save_freq=15 \
     trainer.default_local_dir=$default_local_dir \
     data.gen_batch_size=${gen_prompt_bsz} \
     trainer.nnodes=$NNODES \
@@ -188,6 +193,10 @@ PYTHONUNBUFFERED=1 python3 -m recipe.fully_async_policy.fully_async_main \
     async_training.require_batches=$require_batches \
     async_training.partial_rollout=$partial_rollout \
     async_training.use_rollout_log_probs=True \
+    trainer.remove_extra_void_turn_filter=$remove_extra_void_turn_filter \
+    data.mask_void_turns=$mask_void_turns \
+    async_training.dynamic_filter=$dynamic_filter \
+    async_training.oversample=$oversample \
     reward_model.reward_manager=dapo \
     +reward_model.reward_kwargs.overlong_buffer_cfg.enable=${enable_overlong_buffer} \
     +reward_model.reward_kwargs.overlong_buffer_cfg.len=${overlong_buffer_len} \

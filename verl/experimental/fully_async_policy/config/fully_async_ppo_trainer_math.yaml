@@ -27,6 +27,15 @@ async_training:
   # compute_prox_log_prob
   compute_prox_log_prob: False
 
+  # whether to filter samples dynamically
+  dynamic_filter: False
+
+  # whether to use trainer do_validate
+  use_trainer_do_validate: True
+
+  # whether to oversample samples
+  oversample: 1
+
   # checkpoint_engine config for accelerating parameter synchronization between rollouter and trainer
   checkpoint_engine:
     # Whether to use checkpoint_engine
@@ -63,11 +72,14 @@ rollout:
 trainer:
   # Directory for logging rollout data; no dump if null
   rollout_data_dir: None
+  # Filter out groups with too few valid trajectories (void turn filtering)
+  remove_extra_void_turn_filter: False
 
 data:
   # Number of samples generated, currently only support 1
   gen_batch_size: 1
   append_final_answer_func: True
+  mask_void_turns: False
   ignore_termination: True
   prompt_window_size: 2048
   prompt: |

@@ -347,6 +347,13 @@ class FullyAsyncRayPPOTrainer(RayPPOTrainer):
             else:
                 reward_tensor, reward_extra_infos_dict = compute_reward(batch, self.reward_fn)
 
+        #* Newly added metrics
+        if self.config.data.get("mask_void_turns", False):
+            if "void_turn_mask" in batch.batch:
+                batch.batch["response_mask"] = (
+                    batch.batch["response_mask"] * batch.batch["void_turn_mask"].reshape(-1, 1)
+                )
+
         with marked_timer("old_log_prob", timing_raw, color="blue"):
 
             def compute_old_log_prob(batch):
@@ -468,6 +475,18 @@ class FullyAsyncRayPPOTrainer(RayPPOTrainer):
                 actor_output = self.actor_rollout_wg.update_actor(batch)
             actor_output_metrics = reduce_metrics(actor_output.meta_info["metrics"])
             metrics.update(actor_output_metrics)
+            
+            # Extract logprobs from actor_output and add to reward_extra_infos_dict
+            actor_batch = getattr(actor_output, "batch", None)
+            if actor_batch is not None:
+                for key in ["log_prob", "old_log_prob", "entropy", "input_ids", "advantages", "ref_log_prob"]:
+                    if key in actor_batch:
+                        # Convert tensor to list format (per sample)
+                        logprob_data = actor_batch[key]
+                        if isinstance(logprob_data, torch.Tensor):
+                            # Convert to list of lists (each inner list is a sequence)
+                            logprob_list = logprob_data.detach().cpu().tolist()
+                            reward_extra_infos_dict[f"actor_{key}"] = logprob_list
         return batch, reward_extra_infos_dict
 
     def _log_rollout(self, batch, reward_extra_infos_dict, timing_raw):

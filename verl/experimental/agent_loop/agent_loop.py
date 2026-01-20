@@ -754,6 +754,9 @@ class AgentLoopWorker:
             },
             batch_size=len(inputs),
         )
+        void_turn_masks = [input.extra_fields.get("void_turn_mask", None) for input in inputs]
+        if all(v is not None for v in void_turn_masks):
+            batch["void_turn_mask"] = torch.tensor(void_turn_masks, dtype=torch.bool)
 
         scores = [input.reward_score for input in inputs]
         if all(score is not None for score in scores):
