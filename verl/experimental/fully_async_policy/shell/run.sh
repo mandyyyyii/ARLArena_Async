@@ -1,0 +1,2 @@
+bash /home/ec2-user/ARLArena_Async/verl/experimental/fully_async_policy/shell/dapo_7b_async_math_agent_aws.sh
+bash /home/ec2-user/ARLArena_Async/verl/experimental/fully_async_policy/shell/dapo_7b_async_math_agent_aws_trigger1.sh

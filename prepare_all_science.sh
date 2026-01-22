@@ -17,20 +17,20 @@ as_root() {
 }
 
 
-# log "Run setup game environment "
-# CONDA_BASE="${CONDA_BASE:-$(conda info --base 2>/dev/null || true)}"
-# if [[ -z "${CONDA_BASE}" ]]; then
-#   for p in "$HOME/miniconda3" "$HOME/anaconda3" "/opt/anaconda3"; do
-#     [[ -d "$p" ]] && CONDA_BASE="$p" && break
-#   done
-# fi
-# if [[ -z "${CONDA_BASE}" ]]; then
-#   echo "Conda not found, please confirm it is installed (miniconda or anaconda)." >&2
-#   exit 1
-# fi
-# CONDA_BASE=/data1/xw27/miniconda3
+log "Run setup game environment "
+CONDA_BASE="${CONDA_BASE:-$(conda info --base 2>/dev/null || true)}"
+if [[ -z "${CONDA_BASE}" ]]; then
+  for p in "$HOME/miniconda3" "$HOME/anaconda3" "/opt/anaconda3"; do
+    [[ -d "$p" ]] && CONDA_BASE="$p" && break
+  done
+fi
+if [[ -z "${CONDA_BASE}" ]]; then
+  echo "Conda not found, please confirm it is installed (miniconda or anaconda)." >&2
+  exit 1
+fi
+CONDA_BASE=/data1/xw27/miniconda3
 # source "${CONDA_BASE}/etc/profile.d/conda.sh"
-source ~/anaconda3/etc/profile.d/conda.sh
+source ~/miniconda3/etc/profile.d/conda.sh
 
 
 # conda create -n async_agentrl_science python==3.11.5 -y
@@ -39,7 +39,7 @@ conda activate async_agentrl_science
 
 
 # # python3 -m uv pip install -e ".[sglang]"
-# python3 -m uv pip install -e ".[vllm]"
+python3 -m uv pip install -e ".[vllm]"
 pip install --no-deps -e .
 python3 -m uv pip install flash-attn==2.8.3 --no-build-isolation --no-deps
 python3 -m uv pip install -r ./requirements.txt

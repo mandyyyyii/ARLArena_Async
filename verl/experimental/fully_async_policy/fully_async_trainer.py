@@ -535,6 +535,12 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
             f"current_param_version to {self.current_param_version}"
         )
         print(f"[FullyAsyncTrainer] Resuming from  {global_step_folder}")
+        if self.progress_bar is not None and self.total_train_steps is not None:
+            initial_steps = min(self.global_steps, self.total_train_steps)
+            self.progress_bar.close()
+            self.progress_bar = tqdm(
+                total=self.total_train_steps, initial=initial_steps, desc="Training Progress"
+            )
 
         actor_path = os.path.join(global_step_folder, "actor")
         critic_path = os.path.join(global_step_folder, str(Role.Critic))
@@ -582,9 +588,14 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
 
         self.current_param_version += 1
         self.local_trigger_step = 1
+        if not hasattr(self, 'param_version_to_global_step'):
+            self.param_version_to_global_step = {}
+        self.param_version_to_global_step[self.current_param_version] = self.global_steps
+    
         self.logger.log(
             data=self.metrics_aggregator.get_aggregated_metrics(),
-            step=self.current_param_version,
+            # step=self.current_param_version,
+            step=self.global_steps,
         )
         self.progress_bar.update(1)
         self.metrics_aggregator.reset()
@@ -613,7 +624,8 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
             await self._validate_process()
         else:
             self.train_val_metrics = None
-        self.logger.log(data=timing_param_sync, step=self.current_param_version)
+        # self.logger.log(data=timing_param_sync, step=self.current_param_version)
+        self.logger.log(data=timing_param_sync, step=self.global_steps)
 
     def _log_validation_data(self):
         """
@@ -624,26 +636,52 @@ class FullyAsyncTrainer(FullyAsyncRayPPOTrainer):
             return
 
         val_metrics: ValidateMetrics = ray.cloudpickle.loads(val_data)
+        # log_step = self.param_version_to_global_step.get(
+        #     val_metrics.param_version, 
+        #     val_metrics.param_version  # fallback to param_version if not found
+        # )
+        log_step = self.global_steps
         if self.train_val_metrics and self.config.async_training.use_trainer_do_validate:
-            # merge info
             timing_param_sync = {}
             with marked_timer("timing_s/merge_val", timing_param_sync):
                 new_metrics = self._merge_validation_results(self.train_val_metrics, val_metrics.metrics)
             if new_metrics:
-                self.logger.log(data=new_metrics, step=val_metrics.param_version)
+                self.logger.log(data=new_metrics, step=log_step)  # ← Use log_step
                 pprint(
                     f"[FullyAsyncTrainer] parameter version: {val_metrics.param_version} "
+                    f"global_steps: {log_step} "
                     f"Validation metrics: {new_metrics}, timing_param_sync: {timing_param_sync['timing_s/merge_val']}"
                 )
-                self.logger.log(data=val_metrics.timing_raw, step=val_metrics.param_version)
+                self.logger.log(data=val_metrics.timing_raw, step=log_step)  # ← Use log_step
         else:
             if val_metrics.metrics:
-                self.logger.log(data=val_metrics.metrics, step=val_metrics.param_version)
+                self.logger.log(data=val_metrics.metrics, step=log_step)  # ← Use log_step
                 pprint(
                     f"[FullyAsyncTrainer] parameter version: {val_metrics.param_version} "
+                    f"global_steps: {log_step} "
                     f"Validation metrics: {val_metrics.metrics}"
                 )
-        self.logger.log(data=val_metrics.timing_raw, step=val_metrics.param_version)
+        self.logger.log(data=val_metrics.timing_raw, step=log_step)
+        # if self.train_val_metrics and self.config.async_training.use_trainer_do_validate:
+        #     # merge info
+        #     timing_param_sync = {}
+        #     with marked_timer("timing_s/merge_val", timing_param_sync):
+        #         new_metrics = self._merge_validation_results(self.train_val_metrics, val_metrics.metrics)
+        #     if new_metrics:
+        #         self.logger.log(data=new_metrics, step=val_metrics.param_version)
+        #         pprint(
+        #             f"[FullyAsyncTrainer] parameter version: {val_metrics.param_version} "
+        #             f"Validation metrics: {new_metrics}, timing_param_sync: {timing_param_sync['timing_s/merge_val']}"
+        #         )
+        #         self.logger.log(data=val_metrics.timing_raw, step=val_metrics.param_version)
+        # else:
+        #     if val_metrics.metrics:
+        #         self.logger.log(data=val_metrics.metrics, step=val_metrics.param_version)
+        #         pprint(
+        #             f"[FullyAsyncTrainer] parameter version: {val_metrics.param_version} "
+        #             f"Validation metrics: {val_metrics.metrics}"
+        #         )
+        # self.logger.log(data=val_metrics.timing_raw, step=val_metrics.param_version)
 
     async def _validate_process(self):
         if self.config.async_training.use_trainer_do_validate:
