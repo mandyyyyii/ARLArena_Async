@@ -36,7 +36,7 @@ reward_path=verl/experimental/fully_async_policy/utils/reward_score/hf_math_veri
 
 # wandb / tensorboard
 project_name=async_math_agent
-experiment_name=qwen3_4b_async_math_aws_dynamicFalse_filterFalse_temp5
+experiment_name=qwen3_4b_async_math_aws_dynamicFalse_filterFalse_temp10
 default_local_dir=~/ARLArena_Async/output/outputs_$experiment_name
 rollout_data_dir=~/ARLArena_Async/output/rollout_data_$experiment_name
 # ================= algorithm =================
